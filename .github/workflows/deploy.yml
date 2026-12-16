@@ -1,4 +1,3 @@
-```yaml
 name: Deploy Race Website
 
 on:
@@ -55,4 +54,3 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
-```
