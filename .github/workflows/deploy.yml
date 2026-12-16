@@ -1,3 +1,4 @@
+```yaml
 name: Deploy Race Website
 
 on:
@@ -36,6 +37,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 
+      - name: Configure SPA fallback
+        run: cp dist/index.html dist/404.html
+
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
@@ -51,3 +55,4 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+```
