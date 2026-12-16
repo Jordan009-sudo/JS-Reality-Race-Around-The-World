@@ -48,7 +48,7 @@ function App() {
     return () => { active = false }
   }, [])
 
-  const path = window.location.pathname
+  const path = window.location.pathname.replace(import.meta.env.BASE_URL, '/')
   if (path === '/production') return <Production />
   if (path === '/login') return <ContestantLogin />
   if (path === '/team') return <TeamDashboard />
