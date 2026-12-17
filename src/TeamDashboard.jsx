@@ -8,7 +8,6 @@ function TeamDashboard() {
   const [finishLoading, setFinishLoading] = useState(false)
   const [finishMessage, setFinishMessage] = useState('')
   const [team, setTeam] = useState(null)
-  const [members, setMembers] = useState([])
   const [race, setRace] = useState(null)
   const [checkpoints, setCheckpoints] = useState([])
   const [flights, setFlights] = useState([])
@@ -29,7 +28,7 @@ function TeamDashboard() {
       const user = sessionData?.session?.user
 
       if (!user) {
-        window.location.replace('/login')
+        window.location.replace(`${import.meta.env.BASE_URL}login`)
         return
       }
 
@@ -42,7 +41,7 @@ function TeamDashboard() {
       if (membershipError || !membership) {
         throw new Error(
           membershipError?.message ||
-          'Your account has not yet been assigned to a team.'
+          'Your contestant account has not yet been assigned a race entry.'
         )
       }
 
@@ -57,7 +56,6 @@ function TeamDashboard() {
 
       const [
         teamResult,
-        membersResult,
         progressResult,
         walletResult,
         settingsResult,
@@ -73,14 +71,8 @@ function TeamDashboard() {
           .single(),
 
         supabase
-          .from('race_team_members')
-          .select('player_slot, display_name')
-          .eq('team_id', teamId)
-          .order('player_slot'),
-
-        supabase
           .from('race_team_progress')
-          .select('current_airport_code, distance_km, finished_at')
+          .select('current_airport_code, distance_km, finished_at, is_eliminated, eliminated_at')
           .eq('team_id', teamId)
           .single(),
 
@@ -120,7 +112,6 @@ function TeamDashboard() {
 
       const results = [
         teamResult,
-        membersResult,
         progressResult,
         walletResult,
         settingsResult,
@@ -142,11 +133,9 @@ function TeamDashboard() {
 
       setTeam({
         ...teamResult.data,
-        playerSlot: membership.player_slot,
         currentPlayer: membership.display_name
       })
 
-      setMembers(membersResult.data || [])
 
       setRace({
         status: settingsResult.data?.race_status || 'SETUP',
@@ -156,7 +145,9 @@ function TeamDashboard() {
         distanceMiles:
           Number(progressResult.data.distance_km || 0) * 0.621371,
         balance: Number(walletResult.data.balance || 0),
-        finishedAt: progressResult.data.finished_at
+        finishedAt: progressResult.data.finished_at,
+        isEliminated: progressResult.data.is_eliminated === true,
+        eliminatedAt: progressResult.data.eliminated_at
       })
 
       const completedIds = new Set(
@@ -173,11 +164,12 @@ function TeamDashboard() {
       const activeBooking = bookingResult.data
       setCurrentBooking(activeBooking || null)
 
-      // Only show flights when the team is on the ground.
+      // Only show flights when you are on the ground.
       if (
         settingsResult.data?.race_status === 'LIVE' &&
         !activeBooking &&
-        !progressResult.data.finished_at
+        !progressResult.data.finished_at &&
+        progressResult.data.is_eliminated !== true
       ) {
         const { data: availableFlights, error: flightError } = await supabase
           .from('race_flight_routes')
@@ -209,7 +201,7 @@ function TeamDashboard() {
 
       setLoading(false)
     } catch (err) {
-      setError(err.message || 'Unable to load your team dashboard.')
+      setError(err.message || 'Unable to load your contestant dashboard.')
       setLoading(false)
     }
   }
@@ -219,8 +211,8 @@ function TeamDashboard() {
 
     const confirmed = window.confirm(
       'FINISH THE RACE?\\n\\n' +
-      'This will officially record your team as having finished. ' +
-      'The race may end for everyone if your team is the first to finish.'
+      'This will officially record you as having finished. ' +
+      'Your finish will be recorded individually.'
     )
 
     if (!confirmed) return
@@ -237,10 +229,10 @@ function TeamDashboard() {
       if (finishError) throw finishError
 
       if (data?.success === false) {
-        throw new Error(data.message || 'Your team cannot finish yet.')
+        throw new Error(data.message || 'Your contestant cannot finish yet.')
       }
 
-      setFinishMessage(data?.message || 'Your team has finished the race!')
+      setFinishMessage(data?.message || 'You have finished the race!')
       await loadTeam()
     } catch (err) {
       setFinishMessage(err.message || 'Unable to finish the race.')
@@ -255,7 +247,7 @@ function TeamDashboard() {
     const price = Number(flight.ticket_price)
 
     if (price > race.balance) {
-      setBookingMessage('Your team does not have enough money for this flight.')
+      setBookingMessage('You do not have enough money for this flight.')
       return
     }
 
@@ -269,7 +261,7 @@ function TeamDashboard() {
       `Duration: ${formatDuration(flight.flight_duration_minutes)}\n` +
       `Distance: ${formatMiles(flight.distance_km)} miles\n` +
       `Ticket price: £${price.toFixed(2)}\n\n` +
-      `This will be deducted from your shared team wallet.`
+      `This will be deducted from your personal race wallet.`
     )
 
     if (!confirmed) return
@@ -330,7 +322,7 @@ function TeamDashboard() {
 
   async function handleLogout() {
     await supabase.auth.signOut()
-    window.location.replace('/login')
+    window.location.replace(`${import.meta.env.BASE_URL}login`)
   }
 
   if (loading) {
@@ -347,7 +339,7 @@ function TeamDashboard() {
     return (
       <div className="contestant-page">
         <div className="contestant-login-card">
-          <h1>TEAM ACCESS</h1>
+          <h1>CONTESTANT ACCESS</h1>
           <p className="contestant-error">{error}</p>
           <button onClick={handleLogout}>SIGN OUT</button>
         </div>
@@ -365,7 +357,7 @@ function TeamDashboard() {
         <button onClick={handleLogout}>SIGN OUT</button>
       </header>
 
-      <main className="team-dashboard">
+      <main className="team-dashboard solo-dashboard">
 
         <span className="contestant-eyebrow">
           RACE AROUND THE WORLD
@@ -374,23 +366,16 @@ function TeamDashboard() {
         <h1>YOUR <span>JOURNEY</span></h1>
 
         <section
-          className="contestant-team-card"
+          className="contestant-team-card solo-profile-card"
           style={{ '--team-colour': team.team_colour }}
         >
-          <span>YOUR TEAM</span>
-          <h2>{team.team_name}</h2>
+          <span>YOUR CONTESTANT PROFILE</span>
+          <h2>{team.currentPlayer || team.team_name}</h2>
 
-          <div className="contestant-team-members">
-            {members.map(member => (
-              <div className="contestant-member" key={member.player_slot}>
-                <span>CONTESTANT {member.player_slot}</span>
-                <strong>{member.display_name || 'To be announced'}</strong>
-
-                {member.player_slot === team.playerSlot && (
-                  <small>YOU</small>
-                )}
-              </div>
-            ))}
+          <div className="contestant-solo-identity">
+            <span>RACE PROFILE</span>
+            <strong>{team.currentPlayer || team.team_name}</strong>
+            <small>YOU</small>
           </div>
         </section>
 
@@ -412,14 +397,14 @@ function TeamDashboard() {
           </div>
 
           <div className="race-stat-card">
-            <span>TEAM WALLET</span>
+            <span>YOUR WALLET</span>
             <h2>
               £{race.balance.toLocaleString('en-GB', {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2
               })}
             </h2>
-            <p>Shared team balance</p>
+            <p>Your available race funds</p>
           </div>
 
           <div className="race-stat-card">
@@ -460,8 +445,17 @@ function TeamDashboard() {
           )}
         </section>
 
+        {race.isEliminated && (
+          <section className="race-checkpoints-card contestant-eliminated-card">
+            <span className="contestant-eyebrow">RACE STATUS</span>
+            <h2>YOU HAVE BEEN ELIMINATED</h2>
+            <p>Your race journey has ended. Your previous progress remains recorded.</p>
+          </section>
+        )}
+
         {race.status === 'LIVE' &&
           !race.finishedAt &&
+          !race.isEliminated &&
           !currentBooking &&
           race.airportCode === 'LHR' &&
           checkpoints.length > 0 &&
@@ -470,7 +464,7 @@ function TeamDashboard() {
               <span className="contestant-eyebrow">FINAL DESTINATION</span>
               <h2>YOU'RE BACK IN LONDON</h2>
               <p>
-                All checkpoints are complete and your team has returned to
+                All checkpoints are complete and you have returned to
                 Heathrow. You can now officially finish the race.
               </p>
               <button
@@ -489,7 +483,7 @@ function TeamDashboard() {
         {race.finishedAt && (
           <section className="race-checkpoints-card">
             <span className="contestant-eyebrow">RACE COMPLETE</span>
-            <h2>YOUR TEAM HAS FINISHED!</h2>
+            <h2>YOU HAVE FINISHED!</h2>
             <p>Your finish has been recorded.</p>
           </section>
         )}
@@ -502,7 +496,7 @@ function TeamDashboard() {
             <span className="contestant-eyebrow">PLAN YOUR NEXT MOVE</span>
             <h2>AVAILABLE FLIGHTS</h2>
             <p>
-              Choose your next destination. Your team controls its own route.
+              Choose your next destination. You control your own route.
             </p>
           </div>
 
@@ -513,14 +507,19 @@ function TeamDashboard() {
                 The flight board will open when Production launches the race.
               </p>
             </div>
+          ) : race.isEliminated ? (
+            <div className="flight-board-message">
+              <h3>YOU HAVE BEEN ELIMINATED</h3>
+              <p>Flight bookings are no longer available.</p>
+            </div>
           ) : race.finishedAt ? (
             <div className="flight-board-message">
               <h3>YOUR RACE IS COMPLETE!</h3>
-              <p>Your team has finished the race.</p>
+              <p>You have finished the race.</p>
             </div>
           ) : currentBooking ? (
             <div className="current-flight-card">
-              <span className="contestant-eyebrow">YOUR TEAM IS FLYING</span>
+              <span className="contestant-eyebrow">YOUR FLIGHT</span>
 
               <h3>
                 {currentBooking.origin_airport}

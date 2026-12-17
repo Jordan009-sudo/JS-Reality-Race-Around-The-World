@@ -14,7 +14,7 @@ const TEAM_COLOURS = [
 
 const FALLBACK_TEAMS = [1, 2, 3, 4, 5].map(id => ({
   id,
-  name: `TEAM ${id}`,
+  name: `Contestant ${id}`,
   colour: TEAM_COLOURS[id - 1],
   players: [],
   airport: null,
@@ -22,6 +22,44 @@ const FALLBACK_TEAMS = [1, 2, 3, 4, 5].map(id => ({
   finished: false,
   flight: null
 }))
+
+function normalizeLongitude(longitude) {
+  return ((longitude + 180) % 360 + 360) % 360 - 180
+}
+
+// Split flight paths at the International Date Line.
+function getRouteSegments(origin, destination) {
+  const fromLat = Number(origin.latitude)
+  const fromLng = normalizeLongitude(Number(origin.longitude))
+  const toLat = Number(destination.latitude)
+  const toLng = normalizeLongitude(Number(destination.longitude))
+
+  let delta = toLng - fromLng
+  if (delta > 180) delta -= 360
+  if (delta < -180) delta += 360
+
+  const unwrappedToLng = fromLng + delta
+
+  if (unwrappedToLng > 180) {
+    const fraction = (180 - fromLng) / delta
+    const crossingLat = fromLat + (toLat - fromLat) * fraction
+    return [
+      [[fromLat, fromLng], [crossingLat, 180]],
+      [[crossingLat, -180], [toLat, normalizeLongitude(unwrappedToLng)]]
+    ]
+  }
+
+  if (unwrappedToLng < -180) {
+    const fraction = (-180 - fromLng) / delta
+    const crossingLat = fromLat + (toLat - fromLat) * fraction
+    return [
+      [[fromLat, fromLng], [crossingLat, -180]],
+      [[crossingLat, 180], [toLat, normalizeLongitude(unwrappedToLng)]]
+    ]
+  }
+
+  return [[[fromLat, fromLng], [toLat, unwrappedToLng]]]
+}
 
 function getTeamPosition(team) {
   if (!team.flight) {
@@ -54,7 +92,7 @@ function getTeamPosition(team) {
 
   return [
     fromLat + (toLat - fromLat) * progress,
-    fromLng + longitudeDifference * progress
+    normalizeLongitude(fromLng + longitudeDifference * progress)
   ]
 }
 
@@ -212,7 +250,7 @@ function RaceMap() {
           row => row.team_id === team.id
         )
 
-        const players = [1, 2].map(slot =>
+        const players = [1].map(slot =>
           (memberRows || []).find(
             row => row.team_id === team.id && row.player_slot === slot
           ) || null
@@ -223,7 +261,7 @@ function RaceMap() {
 
         return {
           id: team.id,
-          name: team.team_name || `TEAM ${team.id}`,
+          name: (players[0]?.display_name || '').trim() || team.team_name || `Contestant ${team.id}`,
           colour: team.team_colour ||
             TEAM_COLOURS[(team.id - 1) % TEAM_COLOURS.length],
           players,
@@ -315,18 +353,15 @@ function RaceMap() {
         const origin = team.flight.origin
         const destination = team.flight.destination
 
-        L.polyline(
-          [
-            [Number(origin.latitude), Number(origin.longitude)],
-            [Number(destination.latitude), Number(destination.longitude)]
-          ],
-          {
+        getRouteSegments(origin, destination).forEach(segment => {
+          L.polyline(segment, {
             color: team.colour,
             weight: 3,
             opacity: 0.85,
-            dashArray: '8, 9'
-          }
-        ).addTo(layer)
+            dashArray: '8, 9',
+            noClip: true
+          }).addTo(layer)
+        })
       }
 
       const position = getTeamPosition(team)
@@ -360,7 +395,7 @@ const markerPosition = sameLocationTeams.length > 1
 
       const playerNames = team.players
         .map(player => escapeHtml(player?.display_name || 'To be announced'))
-        .join(' & ')
+        .join('')
 
       const status = team.eliminated
         ? 'ELIMINATED'
@@ -394,7 +429,7 @@ const markerPosition = sameLocationTeams.length > 1
         <div>
           <span className="race-live-kicker">LIVE GLOBAL TRACKER</span>
           <h2>THE RACE <em>IN REAL TIME</em></h2>
-          <p>Follow every team as they travel around the world.</p>
+          <p>Follow every contestant as they travel around the world.</p>
         </div>
 
         <div className="race-live-status">
@@ -406,7 +441,7 @@ const markerPosition = sameLocationTeams.length > 1
       <div className="race-map-shell">
 
         <div className="race-map-toolbar">
-          <span>🌍 WORLD MAP <small>• LIVE TEAM TRACKING</small></span>
+          <span>🌍 WORLD MAP <small>• LIVE CONTESTANT TRACKING</small></span>
           <span>
             {lastUpdated
               ? `UPDATED ${lastUpdated.toLocaleTimeString()}`

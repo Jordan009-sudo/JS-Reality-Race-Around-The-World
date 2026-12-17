@@ -576,3 +576,38 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Individual contestant dashboard refinements */
+.solo-profile-card {
+  background: linear-gradient(135deg, rgba(17,28,45,.98), rgba(8,15,29,.98));
+}
+.contestant-solo-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  max-width: 420px;
+  margin-top: 24px;
+  padding: 22px;
+  border-radius: 9px;
+  background: #080f1d;
+}
+.contestant-solo-identity span {
+  color: #d6b45c;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+.contestant-solo-identity strong {
+  color: #fff;
+  font-size: 22px;
+}
+.contestant-solo-identity small {
+  color: #d6b45c;
+  font-weight: 900;
+}
+.contestant-eliminated-card {
+  border-color: #d45b5b;
+}
+.contestant-eliminated-card h2 {
+  color: #ff8585;
+}

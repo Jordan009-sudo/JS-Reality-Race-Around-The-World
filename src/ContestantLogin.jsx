@@ -39,7 +39,7 @@ function ContestantLogin() {
       return
     }
 
-    window.location.href = '/team'
+    window.location.href = `${import.meta.env.BASE_URL}contestant`
   }
 
   return (
@@ -56,7 +56,7 @@ function ContestantLogin() {
 
         <h1>CONTESTANT LOGIN</h1>
 
-        <p>Sign in to access your team's race dashboard.</p>
+        <p>Sign in to access your personal race dashboard.</p>
 
         <form onSubmit={handleLogin}>
           <label htmlFor="contestant-username">USERNAME</label>

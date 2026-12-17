@@ -4,11 +4,11 @@ import './Production.css'
 import { supabase } from './lib/supabase'
 
 const startingTeams = [
-  { id: 1, name: 'TEAM 1', colour: '#e5b94f', players: ['', ''] },
-  { id: 2, name: 'TEAM 2', colour: '#3b82f6', players: ['', ''] },
-  { id: 3, name: 'TEAM 3', colour: '#ef4444', players: ['', ''] },
-  { id: 4, name: 'TEAM 4', colour: '#22c55e', players: ['', ''] },
-  { id: 5, name: 'TEAM 5', colour: '#a855f7', players: ['', ''] },
+  { id: 1, name: 'Contestant 1', colour: '#e5b94f', players: [''] },
+  { id: 2, name: 'Contestant 2', colour: '#3b82f6', players: [''] },
+  { id: 3, name: 'Contestant 3', colour: '#ef4444', players: [''] },
+  { id: 4, name: 'Contestant 4', colour: '#22c55e', players: [''] },
+  { id: 5, name: 'Contestant 5', colour: '#a855f7', players: [''] },
 ]
 
 const panelStyle = {
@@ -62,9 +62,9 @@ function Production() {
   const [airports, setAirports] = useState([])
   const [checkpoints, setCheckpoints] = useState([])
   const [eliminationAirports, setEliminationAirports] = useState([])
+  const [eliminationCounts, setEliminationCounts] = useState({})
 
   const [accountTeam, setAccountTeam] = useState('1')
-  const [accountSlot, setAccountSlot] = useState('1')
   const [accountUsername, setAccountUsername] = useState('')
   const [accountPassword, setAccountPassword] = useState('')
   const [accountLoading, setAccountLoading] = useState(false)
@@ -157,7 +157,7 @@ function Production() {
 
         supabase
           .from('race_checkpoints')
-          .select('checkpoint_order, airport_code, is_elimination')
+          .select('checkpoint_order, airport_code, is_elimination, elimination_count')
           .order('checkpoint_order'),
       ])
 
@@ -180,7 +180,7 @@ function Production() {
         id: team.id,
         name: team.team_name,
         colour: team.team_colour,
-        players: [1, 2].map(slot =>
+        players: [1].map(slot =>
           (memberRows || []).find(
             row =>
               row.team_id === team.id &&
@@ -189,7 +189,8 @@ function Production() {
         ),
       }))
 
-      setTeams(loadedTeams.length ? loadedTeams : startingTeams)
+      setTeams(loadedTeams)
+      if (loadedTeams.length) setAccountTeam(String(loadedTeams[0].id))
       setPlayerPhotos(
         Object.fromEntries(
           (memberRows || []).map(row => [
@@ -202,6 +203,7 @@ function Production() {
       setAirports(airportRows || [])
       setCheckpoints((checkpointRows || []).map(row => row.airport_code))
       setEliminationAirports((checkpointRows || []).filter(row => row.is_elimination).map(row => row.airport_code))
+      setEliminationCounts(Object.fromEntries((checkpointRows || []).map(row => [row.airport_code, Number(row.elimination_count || 1)])))
       setLoadingData(false)
     }
 
@@ -227,14 +229,14 @@ function Production() {
 
   async function handleLogout() {
     await supabase.auth.signOut()
-    setTeams(startingTeams)
+    setTeams([])
     setMessage('')
     setAccessDenied(false)
   }
 
   async function handleResetRace() {
     const confirmed = window.confirm(
-      'RESET THE RACE? This will erase all flight bookings, transactions, challenge attempts and checkpoint progress. Every team will return to Heathrow with £100. Team names, contestant accounts, airports, routes and challenge configurations will be kept.'
+      'RESET THE RACE? This will erase all flight bookings, transactions, challenge attempts and checkpoint progress. Every contestant will return to Heathrow with £100. Contestant accounts, airports, routes and challenge configurations will be kept.'
     )
 
     if (!confirmed) return
@@ -268,7 +270,37 @@ function Production() {
     setRaceStatus('SETUP')
     setCheckpoints([])
     setEliminationAirports([])
-    setMessage(data?.message || 'Race reset successfully. All teams have £100 and are back at Heathrow.')
+    setMessage(data?.message || 'Race reset successfully. All contestants have £100 and are back at Heathrow.')
+  }
+
+  async function addContestant() {
+    if (teams.length >= 12) return
+    if (!['SETUP', 'READY'].includes(raceStatus)) {
+      setMessage('Contestants can only be added during Setup or Ready.')
+      return
+    }
+    const nextNumber = teams.length + 1
+    const { data, error } = await supabase.rpc('create_race_contestant', {
+      p_display_name: `Contestant ${nextNumber}`,
+      p_team_colour: ['#d6b45c', '#4f9cf9', '#ef6b73', '#42c99a', '#a78bfa', '#f59e0b', '#38bdf8', '#fb7185', '#a3e635', '#c084fc', '#2dd4bf', '#f97316'][teams.length],
+    })
+    if (error || data?.success === false) {
+      setMessage(error?.message || data?.message || 'Could not add contestant.')
+      return
+    }
+    setMessage(`Contestant ${nextNumber} added. Refreshing Production…`)
+    window.location.reload()
+  }
+
+  async function removeContestant(team) {
+    if (!window.confirm(`Remove ${team.players?.[0]?.trim() || `Contestant ${team.id}`} from this race? Their account and historical records will be retained, but the entry will be deactivated.`)) return
+    const { data, error } = await supabase.rpc('deactivate_race_contestant', { p_team_id: team.id })
+    if (error || data?.success === false) {
+      setMessage(error?.message || data?.message || 'Could not remove contestant.')
+      return
+    }
+    setMessage(`${team.players?.[0]?.trim() || `Contestant ${team.id}`} removed from the active line-up.`)
+    window.location.reload()
   }
 
   async function createContestantAccount(event) {
@@ -282,7 +314,7 @@ function Production() {
       {
         body: {
           team_id: Number(accountTeam),
-          player_slot: Number(accountSlot),
+          player_slot: 1,
           username: accountUsername.trim().toLowerCase(),
           password: accountPassword,
         },
@@ -311,7 +343,7 @@ function Production() {
       setTeams(current =>
         current.map(team => ({
           ...team,
-          players: [1, 2].map(slot =>
+          players: [1].map(slot =>
             refreshedMembers.find(
               member =>
                 member.team_id === team.id &&
@@ -384,14 +416,6 @@ function Production() {
     }
   }
 
-  function updateTeamName(teamId, value) {
-    setTeams(current =>
-      current.map(team =>
-        team.id === teamId ? { ...team, name: value } : team
-      )
-    )
-  }
-
   function updatePlayer(teamId, playerIndex, value) {
     setTeams(current =>
       current.map(team =>
@@ -408,7 +432,7 @@ function Production() {
   }
 
   function addCheckpoint() {
-    if (checkpoints.length >= 5) return
+    if (checkpoints.length >= 7) return
     const used = new Set(checkpoints)
     const nextAirport = airports.find(airport => !used.has(airport.airport_code))
     if (!nextAirport) return
@@ -438,8 +462,8 @@ function Production() {
       if (current.includes(airportCode)) {
         return current.filter(code => code !== airportCode)
       }
-      if (current.length >= 2) {
-        setMessage('You can select a maximum of 2 elimination checkpoints.')
+      if (current.length >= 7) {
+        setMessage('You can select a maximum of 7 elimination checkpoints.')
         return current
       }
       setMessage('')
@@ -465,19 +489,19 @@ function Production() {
       const { error: teamError } = await supabase
         .from('race_teams')
         .update({
-          team_name: team.name.trim() || `TEAM ${team.id}`,
+          team_name: team.players[0]?.trim() || `Contestant ${team.id}`,
           team_colour: team.colour,
           updated_at: new Date().toISOString(),
         })
         .eq('id', team.id)
 
       if (teamError) {
-        setMessage(`Could not save ${team.name}: ${teamError.message}`)
+        setMessage(`Could not save contestant ${team.id}: ${teamError.message}`)
         setSaving(false)
         return
       }
 
-      for (let index = 0; index < 2; index += 1) {
+      for (let index = 0; index < 1; index += 1) {
         const { error: playerError } = await supabase
           .from('race_team_members')
           .update({
@@ -489,7 +513,7 @@ function Production() {
 
         if (playerError) {
           setMessage(
-            `Could not save a contestant in ${team.name}: ${playerError.message}`
+            `Could not save contestant ${team.id}: ${playerError.message}`
           )
           setSaving(false)
           return
@@ -497,8 +521,8 @@ function Production() {
       }
     }
 
-    if (checkpoints.length < 1 || checkpoints.length > 5) {
-      setMessage('Please select between 1 and 5 compulsory checkpoints before saving.')
+    if (checkpoints.length < 1 || checkpoints.length > 7) {
+      setMessage('Please select between 1 and 7 compulsory checkpoints before saving.')
       setSaving(false)
       return
     }
@@ -516,7 +540,7 @@ function Production() {
       )
 
       if (checkpointSaveError || checkpointSave?.success === false) {
-        setMessage(`Teams saved, but checkpoints could not be saved: ${checkpointSaveError?.message || checkpointSave?.message || 'Unknown error'}`)
+        setMessage(`Contestants saved, but checkpoints could not be saved: ${checkpointSaveError?.message || checkpointSave?.message || 'Unknown error'}`)
         setSaving(false)
         return
       }
@@ -535,6 +559,20 @@ function Production() {
         setSaving(false)
         return
       }
+
+      const eliminationCountValues = checkpoints.map(airportCode =>
+        eliminationAirports.includes(airportCode) ? Number(eliminationCounts[airportCode] || 1) : 0
+      )
+      const { error: countSaveError } = await supabase.rpc(
+        'save_race_checkpoint_elimination_counts',
+        { p_elimination_counts: eliminationCountValues }
+      )
+      if (countSaveError) {
+        setMessage(`Checkpoint settings were saved, but elimination types failed: ${countSaveError.message}`)
+        setSaving(false)
+        return
+      }
+
     }
 
     const { error: settingsError } = await supabase
@@ -547,8 +585,8 @@ function Production() {
 
     setMessage(
       settingsError
-        ? `Teams saved, but race settings failed: ${settingsError.message}`
-        : 'Teams, race settings and checkpoints have been saved successfully.'
+        ? `Contestants saved, but race settings failed: ${settingsError.message}`
+        : 'Contestants, race settings and checkpoints have been saved successfully.'
     )
 
     setSaving(false)
@@ -576,7 +614,7 @@ function Production() {
         <div className="production-title">
           <span className="eyebrow">PRIVATE GAME MANAGEMENT</span>
           <h1>PRODUCTION <span>CONTROL</span></h1>
-          <p>Manage the teams, contestants and race setup from this page.</p>
+          <p>Manage individual contestants, checkpoints and race operations from this page.</p>
         </div>
 
         {checkingSession ? (
@@ -677,7 +715,7 @@ function Production() {
                 title={
                   raceStatus === 'LIVE' || raceStatus === 'PAUSED'
                     ? 'The race must not be LIVE or PAUSED to reset.'
-                    : 'Reset race progress and give every team £100.'
+                    : 'Reset race progress and give every contestant £100.'
                 }
                 style={{
                   ...buttonStyle,
@@ -744,12 +782,12 @@ function Production() {
 
               <div className="production-summary">
                 <div>
-                  <strong>{assignedPlayers}/10</strong>
-                  <span>PLAYERS ASSIGNED</span>
+                  <strong>{assignedPlayers}/12</strong>
+                  <span>ACTIVE CONTESTANTS</span>
                 </div>
                 <div>
                   <strong>{teams.length}</strong>
-                  <span>TEAMS</span>
+                  <span>RACERS REGISTERED</span>
                 </div>
               </div>
             </section>
@@ -758,10 +796,15 @@ function Production() {
               <div className="production-panel-heading">
                 <div>
                   <span className="production-label">CONTESTANT MANAGEMENT</span>
-                  <h2>Manage the five teams</h2>
+                  <h2>Manage contestant profiles</h2>
                 </div>
               </div>
 
+              <p>Manage between 5 and 12 individual contestants. Every contestant races independently with their own account, wallet, flights and progress.</p>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 18, flexWrap: 'wrap' }}>
+                <strong>{teams.length}/12 ACTIVE CONTESTANTS</strong>
+                <button type="button" onClick={addContestant} disabled={teams.length >= 12 || !['SETUP', 'READY'].includes(raceStatus)} style={buttonStyle}>+ ADD CONTESTANT</button>
+              </div>
               <div className="production-teams-grid">
                 {teams.map(team => (
                   <article
@@ -769,21 +812,6 @@ function Production() {
                     key={team.id}
                     style={{ '--team-colour': team.colour }}
                   >
-                    <label
-                      className="field-label"
-                      htmlFor={`team-name-${team.id}`}
-                    >
-                      TEAM {team.id} NAME
-                    </label>
-
-                    <input
-                      id={`team-name-${team.id}`}
-                      value={team.name}
-                      onChange={event =>
-                        updateTeamName(team.id, event.target.value)
-                      }
-                    />
-
                     {team.players.map((player, index) => {
                       const playerSlot = index + 1
                       const photoKey = `${team.id}-${playerSlot}`
@@ -795,13 +823,13 @@ function Production() {
                             className="field-label"
                             htmlFor={`team-${team.id}-player-${index}`}
                           >
-                            CONTESTANT {playerSlot}
+                            CONTESTANT NAME
                           </label>
 
                           <input
                             id={`team-${team.id}-player-${index}`}
                             value={player}
-                            placeholder={`Enter contestant ${playerSlot}`}
+                            placeholder={`Enter contestant ${team.id} name`}
                             onChange={event =>
                               updatePlayer(team.id, index, event.target.value)
                             }
@@ -845,10 +873,8 @@ function Production() {
                       )
                     })}
 
-                    <p className="assigned-count">
-                      {team.players.filter(player => player.trim()).length}/2
-                      players assigned
-                    </p>
+                    <p className="assigned-count">Individual racer · own account, wallet and progress</p>
+                    <button type="button" onClick={() => removeContestant(team)} disabled={teams.length <= 5 || !['SETUP', 'READY'].includes(raceStatus)} style={{ ...buttonStyle, background: '#8f3434', color: '#fff', marginTop: 8 }}>REMOVE CONTESTANT</button>
                   </article>
                 ))}
               </div>
@@ -860,16 +886,16 @@ function Production() {
                   <span className="production-label">ROUTE SETTINGS</span>
                   <h2>Compulsory race checkpoints</h2>
                 </div>
-                <strong>{checkpoints.length}/5 SELECTED</strong>
+                <strong>{checkpoints.length}/7 SELECTED</strong>
               </div>
 
               <p>
-                Choose between 1 and 5 airports. Teams must visit every checkpoint
-                in the order shown before returning to London Heathrow. You can mark
-                up to 2 checkpoints as elimination checkpoints.
+                Choose between 1 and 7 airports. Each contestant must visit every checkpoint
+                in order before returning to London Heathrow. Mark any selected checkpoint
+                for a single or double elimination.
               </p>
               <p style={{ color: '#d6b45c', marginTop: '8px' }}>
-                Selected elimination checkpoints: {eliminationAirports.length}/2
+                Selected elimination checkpoints: {eliminationAirports.length}/7
               </p>
 
               {raceStatus === 'LIVE' || raceStatus === 'PAUSED' || raceStatus === 'FINISHED' ? (
@@ -926,11 +952,24 @@ function Production() {
                               onChange={() => toggleEliminationCheckpoint(airportCode)}
                               disabled={
                                 (raceStatus !== 'SETUP' && raceStatus !== 'READY') ||
-                                (!eliminationAirports.includes(airportCode) && eliminationAirports.length >= 2)
+                                (!eliminationAirports.includes(airportCode) && eliminationAirports.length >= 7)
                               }
                             />
                             <span>ELIMINATION CHECKPOINT</span>
                           </label>
+                          {eliminationAirports.includes(airportCode) && (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px' }}>
+                              <span>ELIMINATION TYPE</span>
+                              <select
+                                value={eliminationCounts[airportCode] || 1}
+                                onChange={event => setEliminationCounts(current => ({ ...current, [airportCode]: Number(event.target.value) }))}
+                                style={{ maxWidth: '180px' }}
+                              >
+                                <option value="1">Single elimination</option>
+                                <option value="2">Double elimination</option>
+                              </select>
+                            </label>
+                          )}
                         </div>
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                           <button type="button" onClick={() => moveCheckpoint(index, -1)} disabled={index === 0} aria-label="Move checkpoint up">↑</button>
@@ -944,7 +983,7 @@ function Production() {
                   <button
                     type="button"
                     onClick={addCheckpoint}
-                    disabled={checkpoints.length >= 5 || checkpoints.length >= airports.length}
+                    disabled={checkpoints.length >= 7 || checkpoints.length >= airports.length}
                     style={buttonStyle}
                   >
                     + ADD CHECKPOINT
@@ -965,38 +1004,24 @@ function Production() {
               </div>
 
               <p>
-                Create a username and password for a contestant and assign
-                the account to their team position.
+                Create a username and password for an individual contestant.
               </p>
 
               <form onSubmit={createContestantAccount}>
-                <label className="field-label" htmlFor="account-team">
-                  SELECT TEAM
+                <label className="field-label" htmlFor="account-contestant">
+                  SELECT CONTESTANT
                 </label>
 
                 <select
-                  id="account-team"
+                  id="account-contestant"
                   value={accountTeam}
                   onChange={event => setAccountTeam(event.target.value)}
                 >
                   {teams.map(team => (
                     <option key={team.id} value={team.id}>
-                      {team.name}
+                      {team.players?.[0]?.trim() || team.name || `Contestant ${team.id}`}
                     </option>
                   ))}
-                </select>
-
-                <label className="field-label" htmlFor="account-slot">
-                  CONTESTANT POSITION
-                </label>
-
-                <select
-                  id="account-slot"
-                  value={accountSlot}
-                  onChange={event => setAccountSlot(event.target.value)}
-                >
-                  <option value="1">Contestant 1</option>
-                  <option value="2">Contestant 2</option>
                 </select>
 
                 <label className="field-label" htmlFor="account-username">
