@@ -250,14 +250,34 @@ function RaceMap() {
           row => row.team_id === team.id
         )
 
+        // Keep showing a booked flight while it is scheduled or in the air,
+        // including flights belonging to eliminated teams. Once its arrival
+        // time has passed, stop rendering the flight tracker.
+        const bookingHasArrived = Boolean(
+          booking?.arrival_at &&
+          new Date(booking.arrival_at).getTime() <= Date.now()
+        )
+
+        const visibleFlight = booking && !bookingHasArrived
+          ? booking
+          : null
+
         const players = [1].map(slot =>
           (memberRows || []).find(
             row => row.team_id === team.id && row.player_slot === slot
           ) || null
         )
 
-        const origin = getAirport(booking?.origin_airport)
-        const destination = getAirport(booking?.destination_airport)
+        const origin = getAirport(visibleFlight?.origin_airport)
+        const destination = getAirport(visibleFlight?.destination_airport)
+
+        // If the flight has arrived but its database arrival processor has
+        // not run yet, show the team at its destination airport on the map.
+        const mappedAirport = bookingHasArrived
+          ? getAirport(booking.destination_airport) ||
+            getAirport(progress?.current_airport_code) ||
+            getAirport('LHR')
+          : getAirport(progress?.current_airport_code) || getAirport('LHR')
 
         return {
           id: team.id,
@@ -265,11 +285,11 @@ function RaceMap() {
           colour: team.team_colour ||
             TEAM_COLOURS[(team.id - 1) % TEAM_COLOURS.length],
           players,
-          airport: getAirport(progress?.current_airport_code) || getAirport('LHR'),
+          airport: mappedAirport,
           eliminated: Boolean(progress?.is_eliminated),
           finished: Boolean(progress?.finished_at),
-          flight: booking && origin && destination
-            ? { ...booking, origin, destination }
+          flight: visibleFlight && origin && destination
+            ? { ...visibleFlight, origin, destination }
             : null
         }
       })
