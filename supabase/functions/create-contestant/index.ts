@@ -63,13 +63,13 @@ Deno.serve(async (req) => {
     const cleanUsername = String(username || "").trim().toLowerCase()
 
     if (
-      !Number.isInteger(teamId) ||
-      teamId < 1 ||
-      teamId > 5 ||
-      ![1, 2].includes(playerSlot)
-    ) {
-      return respond({ error: "Invalid team or contestant position." }, 400)
-    }
+  !Number.isInteger(teamId) ||
+  teamId < 1 ||
+  teamId > 12 ||
+  playerSlot !== 1
+) {
+  return respond({ error: "Invalid team or contestant position." }, 400)
+}
 
     if (!/^[a-z0-9_]{3,20}$/.test(cleanUsername)) {
       return respond({
